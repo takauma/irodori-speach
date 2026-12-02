@@ -1,0 +1,15 @@
+# 実行環境（start-irodori-speach.bat が自動で作る）
+.venv/
+.tools/
+__pycache__/
+*.pyc
+
+# 利用者のデータ（声・生成した音声）は公開しない
+speakers/
+outputs/
+
+# モデルの重み（初回に Hugging Face から自動でダウンロードされる）
+models/
+
+# 自己署名証明書と秘密鍵
+webapp/certs/

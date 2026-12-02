@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161514" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Irodori-Speach</title>
+  <link rel="stylesheet" href="/static/base.css">
+  <style>
+    html, body { height: 100%; }
+    html, body { max-width: 100%; overflow-x: hidden; }
+    body {
+      display: flex; flex-direction: column;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: contain;
+    }
+
+    .appbar {
+      position: relative; z-index: 5; /* scrolls with the page */
+      display: flex; align-items: center; gap: 10px;
+      padding: calc(env(safe-area-inset-top) + 10px) 16px 10px;
+      background: color-mix(in srgb, var(--bg) 88%, transparent);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    }
+    .appbar h1 { font-size: 17px; margin: 0; flex: 1; }
+    .model-btn {
+      display: inline-flex; align-items: center; gap: 4px;
+      border: 1.5px solid var(--line); background: var(--surface);
+      border-radius: 999px; padding: 6px 10px 6px 12px;
+      font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .model-btn svg { color: var(--muted); }
+
+    .content {
+      flex: 1;
+      padding: 4px 16px calc(var(--dock-h, 172px) + 24px);
+      display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start;
+      min-width: 0; width: 100%;
+    }
+    .status-row { display: flex; justify-content: center; }
+
+    /* Speakers: big side-by-side tiles that are easy to hit with a thumb. */
+    #speakers {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px;
+    }
+    #speakers .choice-body {
+      flex-direction: column; justify-content: center; gap: 8px;
+      min-height: 112px; padding: 14px 10px;
+    }
+    #speakers .avatar { width: 52px; height: 52px; font-size: 22px; }
+    #speakers .choice-name { font-size: 16px; }
+
+    /* The box around the text is the wrapper; the tool row sits below the textarea inside it,
+       not over it. While a textarea has focus, iOS sends taps inside its area to the text
+       (caret placement), so buttons laid over it could not be pressed with the keyboard open. */
+    .text-wrap {
+      background: var(--surface);
+      border: 1.5px solid var(--line);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .text-wrap:focus-within { border-color: var(--accent); }
+    #text {
+      display: block;
+      min-height: 38vh; font-size: 17px;  /* >=16px avoids iOS zoom-on-focus */
+      resize: none; border: 0; border-radius: 0; padding-bottom: 4px;
+    }
+    .text-tools {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 4px 12px 10px;
+    }
+    .tool-btns { display: flex; gap: 6px; }
+    #clear, #emojiBtn { padding: 5px 12px; font-size: 13px; background: var(--surface); }
+
+    .speed-row { display: grid; gap: 8px; }
+    .section-label { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .08em; }
+    .segmented {
+      display: grid; grid-template-columns: repeat(5, 1fr);
+      background: var(--surface-2); border-radius: 12px; padding: 3px;
+    }
+    .segmented label { position: relative; }
+    .segmented input { position: absolute; opacity: 0; }
+    .segmented span {
+      display: block; text-align: center; padding: 8px 0; border-radius: 9px;
+      font-size: 13px; color: var(--muted);
+    }
+    .segmented input:checked + span {
+      background: var(--surface); color: var(--text); font-weight: 600;
+      box-shadow: 0 1px 3px rgb(0 0 0 / .12);
+    }
+    select#speed, select#expression { display: none; }
+    .segmented.three { grid-template-columns: repeat(3, 1fr); }
+    .label-row { display: flex; align-items: center; gap: 6px; }
+    .label-row .spacer { flex: 1; }
+    #captionClear { padding: 4px 12px; font-size: 13px; background: var(--surface); }
+    /* Examples scroll sideways on phones instead of wrapping into many rows. */
+    body.mobile .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 2px 16px; scrollbar-width: none; }
+    body.mobile .chips::-webkit-scrollbar { display: none; }
+    body.mobile .chip { flex: none; padding: 7px 14px; font-size: 14px; }
+    /* "?" next to a label: tap to show / hide its explanation. */
+    .help-btn {
+      position: relative;
+      width: 20px; height: 20px; padding: 0; border-radius: 50%;
+      display: grid; place-items: center;
+      border: 1.5px solid var(--line); background: var(--surface); color: var(--muted);
+      font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer;
+    }
+    .help-btn::after { content: ""; position: absolute; inset: -12px; } /* bigger tap target */
+    .help-btn[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .help-text {
+      margin: 0; padding: 10px 12px;
+      font-size: 13px; line-height: 1.6; color: var(--text);
+      background: var(--accent-soft); border-radius: 10px;
+    }
+    .help-text[hidden] { display: none; }
+    .seed-row { display: flex; gap: 8px; }
+    #seed {
+      flex: 1; min-width: 0;
+      padding: 10px 12px; font: inherit; font-size: 16px; /* >=16px avoids iOS zoom-on-focus */
+      color: var(--text); background: var(--surface);
+      border: 1.5px solid var(--line); border-radius: 12px;
+    }
+    #seed:focus { outline: none; border-color: var(--accent); }
+    #seedClear { flex: none; padding: 0 14px; background: var(--surface); }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--line);
+      border-radius: 16px; padding: 14px 16px 8px;
+    }
+    .card h2 { margin: 0 0 4px; }
+    .hist-actions .hist-reuse { display: none; }
+    /* History rows: two lines. Play + text/meta on top, the buttons on their own row below. */
+    .hist {
+      display: grid; grid-template-columns: 40px minmax(0, 1fr);
+      column-gap: 12px; row-gap: 8px; align-items: start;
+      padding: 14px 4px;
+    }
+    .hist .hist-play, .hist .hist-check { grid-row: 1; grid-column: 1; width: 40px; height: 40px; }
+    .hist-info { grid-row: 1; grid-column: 2; display: grid; gap: 4px; padding-top: 1px; }
+    .hist-text {
+      white-space: normal; font-size: 15px; line-height: 1.45;
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+    }
+    .hist-meta { font-size: 12px; line-height: 1.5; }
+    .hist-actions { grid-row: 2; grid-column: 2; align-items: center; gap: 8px; }
+    .hist-actions .hist-fav { margin-left: -8px; margin-right: auto; } /* star on the left, buttons on the right */
+    .hist-actions .hist-dl, .hist-actions .hist-del { padding: 7px 16px; font-size: 13px; }
+
+    /* While the keyboard is open: no dock over the text. */
+    .typing .dock { display: none; }
+
+    /* Bottom dock: player + primary action, always within thumb reach. */
+    .dock {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
+      padding: 10px 16px calc(env(safe-area-inset-bottom) + 12px);
+      background: color-mix(in srgb, var(--surface) 94%, transparent);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border-top: 1px solid var(--line);
+      display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
+    }
+    #nowPlaying {
+      display: grid; gap: 8px;
+      padding: 10px 12px 12px;
+      background: var(--surface-2);
+      border-radius: 14px;
+    }
+    #nowPlaying .np-meta, #nowPlaying .np-text { padding: 0 2px; }
+    #nowPlaying .np-text { -webkit-line-clamp: 1; }
+    audio { height: 40px; }
+    .dock-actions { display: flex; gap: 10px; }
+    #generate { flex: 1; min-width: 0; font-size: 17px; padding: 15px; font-variant-numeric: tabular-nums; }
+    .cancel-btn {
+      flex: none; border-radius: 999px; padding: 0 20px;
+      border: 1.5px solid var(--line); background: var(--surface);
+      font-weight: 600; cursor: pointer;
+    }
+
+    /* Model bottom sheet */
+    .sheet {
+      position: fixed; inset: 0; z-index: 10;
+      background: rgb(0 0 0 / 0); transition: background .2s;
+      display: flex; align-items: flex-end;
+    }
+    .sheet.open { background: rgb(0 0 0 / .4); }
+    .sheet-panel {
+      width: 100%;
+      background: var(--surface);
+      border-radius: 20px 20px 0 0;
+      padding: 8px 16px calc(env(safe-area-inset-bottom) + 20px);
+      transform: translateY(100%); transition: transform .2s ease-out;
+      display: grid; gap: 12px;
+    }
+    .sheet.open .sheet-panel { transform: none; }
+    .grabber { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 4px auto 6px; }
+    .sheet-head { display: flex; align-items: center; justify-content: space-between; }
+    .sheet-head h2 { font-size: 16px; margin: 0; }
+    #models { display: grid; gap: 10px; }
+    #models .choice-body { flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 16px; }
+    #models .choice-name { font-size: 16px; }
+  </style>
+</head>
+<body class="mobile">
+  <header class="appbar">
+    <h1>Irodori-Speach</h1>
+    <button id="modelBtn" class="model-btn" type="button" aria-haspopup="dialog">
+      <span id="modelName">モデル</span>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 10l5 5 5-5z" fill="currentColor"/></svg>
+    </button>
+  </header>
+
+  <main class="content">
+    <div class="status-row"><span id="status" class="status">接続中…</span></div>
+
+    <section class="speed-row">
+      <div class="section-head">
+        <span class="section-label">話者</span>
+        <button id="speakerManage" class="ghost manage-btn" type="button" aria-haspopup="dialog">登録・編集</button>
+      </div>
+      <div id="speakers"></div>
+    </section>
+
+    <section class="text-wrap">
+      <textarea id="text" placeholder="読み上げたいテキストを入力"></textarea>
+      <div class="text-tools">
+        <span id="count" class="count"></span>
+        <span class="tool-btns">
+          <button id="emojiBtn" class="ghost emoji-open" type="button" aria-haspopup="dialog">😊 絵文字</button>
+          <button id="clear" class="ghost" type="button">クリア</button>
+        </span>
+      </div>
+    </section>
+
+    <section class="speed-row caption-field">
+      <div class="label-row">
+        <label class="section-label" for="caption">話し方の指示（任意）</label>
+        <button type="button" class="help-btn" aria-label="話し方の指示の説明" aria-expanded="false" aria-controls="captionHelp">?</button>
+        <span class="spacer"></span>
+        <button id="captionClear" class="ghost" type="button" hidden>クリア</button>
+      </div>
+      <p id="captionHelp" class="help-text" hidden>声の雰囲気や感情を文章で指示します（例：眠そうに話している）。声そのものは選んだ話者のままです。下の例をタップすると入ります。指示が強すぎると声が少し変わることがあります。</p>
+      <textarea id="caption" rows="2" enterkeyhint="done" placeholder="例：落ち着いた声で、ゆっくり丁寧に話している。"></textarea>
+      <div id="captionExamples" class="chips" aria-label="指示の例"></div>
+    </section>
+
+    <div id="error" class="error" hidden></div>
+
+    <section class="speed-row">
+      <span class="section-label">話す速さ</span>
+      <div class="segmented" id="speedSeg">
+        <label><input type="radio" name="speedSeg" value="0.8"><span>遅</span></label>
+        <label><input type="radio" name="speedSeg" value="0.9"><span>やや遅</span></label>
+        <label><input type="radio" name="speedSeg" value="1.0"><span>標準</span></label>
+        <label><input type="radio" name="speedSeg" value="1.1"><span>やや速</span></label>
+        <label><input type="radio" name="speedSeg" value="1.25"><span>速</span></label>
+      </div>
+      <select id="speed" aria-hidden="true" tabindex="-1">
+        <option value="0.8"></option><option value="0.9"></option><option value="1.0"></option>
+        <option value="1.1"></option><option value="1.25"></option>
+      </select>
+    </section>
+
+    <section class="speed-row">
+      <div class="label-row">
+        <span class="section-label">表現の強さ</span>
+        <button type="button" class="help-btn" aria-label="表現の強さの説明" aria-expanded="false" aria-controls="expressionHelp">?</button>
+      </div>
+      <p id="expressionHelp" class="help-text" hidden>強いほど絵文字や文章の表現が出やすく、弱いほど参照音声の話し方に近づきます。</p>
+      <div class="segmented three" id="expressionSeg">
+        <label><input type="radio" name="expressionSeg" value="weak"><span>弱</span></label>
+        <label><input type="radio" name="expressionSeg" value="normal"><span>標準</span></label>
+        <label><input type="radio" name="expressionSeg" value="strong"><span>強</span></label>
+      </div>
+      <select id="expression" aria-hidden="true" tabindex="-1">
+        <option value="weak"></option><option value="normal"></option><option value="strong"></option>
+      </select>
+    </section>
+
+    <section class="speed-row">
+      <div class="label-row">
+        <label class="section-label" for="seed">シード</label>
+        <button type="button" class="help-btn" aria-label="シードの説明" aria-expanded="false" aria-controls="seedHelp">?</button>
+      </div>
+      <p id="seedHelp" class="help-text" hidden>同じシード・同じ設定なら、同じ読み方を再現できます。空欄なら毎回ランダムです。履歴の「この設定を反映」で前回のシードが入ります。</p>
+      <div class="seed-row">
+        <input id="seed" type="number" min="0" step="1" inputmode="numeric" enterkeyhint="done" placeholder="ランダム">
+        <button id="seedClear" class="ghost" type="button" hidden>ランダムに戻す</button>
+      </div>
+    </section>
+
+    <section id="historyWrap" class="card" hidden>
+      <div class="section-head">
+        <h2 class="section-label">履歴</h2>
+        <div id="histFilter" class="hist-filter" role="group" aria-label="履歴の表示"></div>
+      </div>
+      <ul id="history" class="history"></ul>
+    </section>
+  </main>
+
+  <div class="dock">
+    <div id="nowPlaying" hidden>
+      <button type="button" class="np-info" aria-label="今回生成した音声の詳細">
+        <span class="np-body">
+          <span class="np-meta" style="display:block"></span>
+          <span class="np-text"></span>
+        </span>
+        <span class="np-more">詳細 ›</span>
+      </button>
+      <audio id="player" controls preload="auto" playsinline></audio>
+    </div>
+    <div class="dock-actions">
+      <button id="generate" class="primary" type="button">
+        <svg class="icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+        <span class="label">読み上げる</span>
+      </button>
+      <button id="cancel" class="cancel-btn" type="button" hidden>中止</button>
+    </div>
+  </div>
+
+  <div id="sheet" class="sheet" role="dialog" aria-label="モデルを選択" hidden>
+    <div class="sheet-panel">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <h2>モデルを選択</h2>
+        <button class="ghost" type="button" data-close>閉じる</button>
+      </div>
+      <div id="models"></div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * 「?」ボタン: 押すと説明を開閉する。開く説明は一度に1つだけで、ほかの場所をタップすると閉じる。
+     */
+    (() => {
+      const buttons = [...document.querySelectorAll(".help-btn")];
+      /**
+       * 説明を開く・閉じる。
+       * @param {HTMLElement} btn 「?」ボタン（aria-controls で説明の要素を指す）。
+       * @param {boolean} open 開くなら true。
+       */
+      const set = (btn, open) => {
+        btn.setAttribute("aria-expanded", open ? "true" : "false");
+        document.getElementById(btn.getAttribute("aria-controls")).hidden = !open;
+      };
+      buttons.forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const open = btn.getAttribute("aria-expanded") !== "true";
+          buttons.forEach((b) => set(b, b === btn && open));
+        })
+      );
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest(".help-btn, .help-text")) buttons.forEach((b) => set(b, false));
+      });
+    })();
+  </script>
+  <script>
+    /**
+     * シード値の欄: 空なら毎回ランダム。値を入れると、消すためのボタンが出る。
+     */
+    (() => {
+      const seed = document.getElementById("seed");
+      const clear = document.getElementById("seedClear");
+      const sync = () => (clear.hidden = seed.value.trim() === "");
+      seed.addEventListener("input", sync);
+      clear.addEventListener("click", () => {
+        seed.value = "";
+        sync();
+      });
+      sync();
+    })();
+  </script>
+  <script>
+    /**
+     * 切り替えボタン（話す速さ・表現の強さ）を、app.js が読む隠れた <select> と連動させる。
+     * app.js が値を変えたとき（初期化や「この設定を反映」）は irodori:ready イベントで表示を合わせ直す。
+     */
+    [["speed", "speedSeg", "1.0"], ["expression", "expressionSeg", "normal"]].forEach(([selId, segId, fallback]) => {
+      const sel = document.getElementById(selId);
+      const seg = document.getElementById(segId);
+      const sync = () => {
+        const r = seg.querySelector(`input[value="${sel.value}"]`) || seg.querySelector(`input[value="${fallback}"]`);
+        r.checked = true;
+      };
+      seg.addEventListener("change", (e) => {
+        sel.value = e.target.value;
+        sel.dispatchEvent(new Event("change"));
+      });
+      window.addEventListener("load", () => setTimeout(sync, 50));
+      document.addEventListener("irodori:ready", sync);
+    });
+  </script>
+  <script>
+    /**
+     * ページ下部の余白を、画面下に固定したドック（プレイヤーと読み上げるボタン）の高さに合わせる。
+     * プレイヤーが出てきても、履歴の最後の行がその裏に隠れないようにするため。
+     */
+    (() => {
+      const dock = document.querySelector(".dock");
+      const apply = () =>
+        document.documentElement.style.setProperty("--dock-h", dock.offsetHeight + "px");
+      new ResizeObserver(apply).observe(dock);
+      apply();
+    })();
+
+    /**
+     * 文字入力中はドックを隠す。
+     *
+     * iOS は入力中、画面に固定した要素をキーボードのすぐ上に移すので、ドックが文章の大部分を
+     * 隠してしまう。そこで、キーボードが実際に開いている間だけ <html> に "typing" クラスを付け、
+     * CSS でドックを隠す。フォーカスだけでは判断できない（iOS はキーボードを閉じてもフォーカスを
+     * 残すことがある）ので、画面の高さの変化でキーボードの開閉を見分ける。
+     */
+    (() => {
+      const root = document.documentElement;
+      const vv = window.visualViewport;
+      /**
+       * キーボードを使う入力欄かどうか。
+       * @param {Element|null} el 要素。
+       * @returns {boolean}
+       */
+      const isTextField = (el) =>
+        !!el && (el.tagName === "TEXTAREA" ||
+          (el.tagName === "INPUT" && /^(text|search|number|email|url|tel)$/.test(el.type)));
+      // キーボードが開くと、見えている領域（visual viewport）の高さが画面全体よりかなり小さくなる。
+      // ただし window.innerHeight は基準にできない。ホーム画面に追加したアプリとして開くと、
+      // iOS はこれもキーボードの分だけ小さくするので、差がほとんど出ないため。
+      // 代わりに、入力欄にフォーカスがないときの高さを覚えておいて比べる。
+      // （高さは vv.height * scale で測る。ピンチで拡大すると、キーボードがなくても vv.height は小さくなる。）
+
+      /**
+       * 見えている領域の高さ（拡大率を戻した値）。
+       * @returns {number}
+       */
+      const vh = () => (vv ? vv.height * vv.scale : window.innerHeight);
+      /** 入力欄にフォーカスがないときの高さ（キーボードがないときの基準）。 */
+      let fullH = vh();
+      /** 入力欄にフォーカスがなければ、今の高さを基準として覚える。 */
+      const remember = () => { if (!isTextField(document.activeElement)) fullH = vh(); };
+      if (vv) vv.addEventListener("resize", remember);
+      // 画面を回転したら覚えていた高さは使えないので、次にフォーカスのない状態で測り直すまで忘れる。
+      window.addEventListener("orientationchange", () => { fullH = 0; setTimeout(remember, 300); });
+      /**
+       * キーボードが開いているか（基準の高さより 120px 以上小さければ開いているとみなす）。
+       * @returns {boolean}
+       */
+      const keyboardOpen = () => {
+        if (!vv) return false;
+        const full = Math.max(fullH, window.innerHeight, document.documentElement.clientHeight);
+        return full - vh() > 120;
+      };
+
+      let timer = null;
+      let fallback = null;
+      let keyboardSeen = false; // この入力欄にフォーカスが来てから、キーボードが開いたことがあるか
+      /** 入力中かどうかを判断し直して "typing" クラスを付け外しする（少し待ってから）。 */
+      const update = () => {
+        clearTimeout(timer);
+        // 少し待ってから判断する: フォーカスが入力欄から入力欄へ移っている途中かもしれない。
+        timer = setTimeout(() => {
+          let typing;
+          if (!isTextField(document.activeElement)) {
+            typing = false;
+          } else if (!vv) {
+            typing = true;
+          } else if (keyboardOpen()) {
+            typing = true;
+            keyboardSeen = true;
+          } else {
+            // 一度開いてから閉じた → 入力は終わり。まだ開いていない → キーボードが出てくる途中。
+            typing = !keyboardSeen;
+            if (keyboardSeen) keyboardSeen = false;
+          }
+          root.classList.toggle("typing", typing);
+        }, 80);
+      };
+
+      document.addEventListener("focusin", (e) => {
+        if (!isTextField(e.target)) return update();
+        root.classList.add("typing"); // ドックが一瞬見えないよう、すぐ隠す
+        keyboardSeen = keyboardOpen();
+        // しばらく待っても画面のキーボードが出ない（外付けキーボードなど）ときは、ドックを戻す。
+        clearTimeout(fallback);
+        fallback = setTimeout(() => {
+          if (!keyboardSeen && !keyboardOpen()) root.classList.remove("typing");
+        }, 1000);
+      });
+      document.addEventListener("focusout", update);
+      if (vv) vv.addEventListener("resize", update);
+
+      // iOS は何もない場所をタップしてもフォーカスを外さないので、それを「入力終わり」とみなして外す。
+      document.addEventListener("touchstart", (e) => {
+        const active = document.activeElement;
+        if (!isTextField(active)) return;
+        if (isTextField(e.target) || e.target.closest("button, a, label, input, textarea, select, dialog")) return;
+        active.blur();
+      }, { passive: true });
+    })();
+  </script>
+  <script src="/static/emoji.js"></script>
+  <script src="/static/app.js"></script>
+  <script src="/static/speakers.js"></script>
+</body>
+</html>

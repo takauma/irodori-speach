@@ -1,0 +1,67 @@
+[project]
+name = "irodori-speach"
+version = "0.1.0"
+description = "Irodori-Speach: 登録した話者の声で文章を読み上げる Web アプリ（Irodori-TTS を利用）"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    # 音声合成の本体。動作を確かめたコミットに固定する（更新するときはここを書き換えて uv lock）。
+    "irodori-tts @ git+https://github.com/Aratako/Irodori-TTS@f01c08cd40c0afa62a862439a5de12f6dcf62054",
+    # Irodori-TTS が依存する DACVAE。PyPI にないので、取得先は下の [tool.uv.sources] で指定する。
+    "dacvae",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9",
+    "numpy",
+    "soundfile>=0.12.0",
+]
+
+[project.optional-dependencies]
+# torch の種類。起動用の bat が、NVIDIA の GPU があれば cu128、なければ cpu を選ぶ。
+cpu = [
+    "torch>=2.10.0,<2.11.0",
+    "torchao>=0.16.0,<0.17.0",
+    "torchaudio>=2.10.0,<2.11.0",
+    "torchcodec>=0.10.0,<0.11.0",
+]
+cu128 = [
+    "torch>=2.10.0,<2.11.0",
+    "torchao>=0.16.0,<0.17.0",
+    "torchaudio>=2.10.0,<2.11.0",
+    "torchcodec>=0.10.0,<0.11.0",
+]
+
+[tool.uv]
+# 依存パッケージ側の [tool.uv] 設定は引き継がれないので、torch の取得先などはここで指定し直す。
+package = false
+# Python は必ず uv が用意するもの（OpenSSL などを組み込み済み）を使う。PC にある Python
+# （Homebrew や pyenv のものなど）は、OpenSSL の更新などで ssl が読み込めなくなっていることがある。
+python-preference = "only-managed"
+conflicts = [
+    [
+        { extra = "cpu" },
+        { extra = "cu128" },
+    ],
+]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu128", extra = "cu128" },
+]
+torchaudio = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu128", extra = "cu128" },
+]
+dacvae = { git = "https://github.com/facebookresearch/dacvae", rev = "414c20785fc3a28373073ea8ef7a1316eeeaca6e" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
